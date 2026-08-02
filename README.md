@@ -4,8 +4,9 @@ Web app (PWA) para poner en estación una montura ecuatorial a pleno día usando
 GPS y los sensores de orientación del móvil. Pensada para la Sky-Watcher Star
 Adventurer GTi, pero sirve para cualquier montura ecuatorial.
 
-**App publicada:** https://claude.ai/code/artifact/1a8c2b68-b565-45bd-9795-99b9964b3363
-(abrir en Chrome del móvil; los sensores y el GPS requieren HTTPS).
+**App publicada:** https://enriquej67.github.io/alinpolar/
+(abrir en Chrome del móvil y «Añadir a pantalla de inicio» para instalarla como app;
+los sensores y el GPS requieren HTTPS de primer nivel — no funciona incrustada en iframes).
 
 ## Ficheros
 
