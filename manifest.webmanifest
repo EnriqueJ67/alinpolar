@@ -1,0 +1,13 @@
+{
+  "name": "AlinPolar — Alineación polar diurna",
+  "short_name": "AlinPolar",
+  "description": "Puesta en estación de una montura ecuatorial a pleno día con el GPS y los sensores del móvil.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f5f3",
+  "theme_color": "#d95a13",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

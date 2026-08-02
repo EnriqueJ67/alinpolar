@@ -1,0 +1,939 @@
+<title>AlinPolar — Alineación polar diurna</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#d95a13">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f4f5f3;
+    --panel: #ffffff;
+    --ink: #16191d;
+    --ink-dim: #5c6570;
+    --line: #d8dcd9;
+    --accent: #d95a13;        /* naranja anodizado, como la pinza del móvil */
+    --accent-ink: #ffffff;
+    --ok: #0f8a4b;
+    --warn: #b97b0c;
+    --bad: #c22f2f;
+    --ring: #9aa3ad;
+    --reticle: #d95a13;
+    --target: #16191d;
+    --seg-off: #e3e6e2;
+  }
+  :root[data-app-theme="night"] {
+    --bg: #000000;
+    --panel: #0d0303;
+    --ink: #ff4433;
+    --ink-dim: #99261c;
+    --line: #3a0f0b;
+    --accent: #ff4433;
+    --accent-ink: #000000;
+    --ok: #ff4433;
+    --warn: #b32d20;
+    --bad: #661a12;
+    --ring: #7a1f16;
+    --reticle: #ff6a55;
+    --target: #ff4433;
+    --seg-off: #1c0805;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    user-select: none;
+  }
+  .app {
+    width: 100%;
+    max-width: 480px;
+    padding: 10px 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  h1 {
+    font-size: 1.05rem;
+    margin: 0;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  h1 small {
+    display: block;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    color: var(--ink-dim);
+    font-weight: 500;
+    text-transform: none;
+  }
+  .chips { display: flex; gap: 6px; }
+  .chip {
+    font-size: 0.66rem;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--ink-dim);
+    white-space: nowrap;
+  }
+  .chip.on  { border-color: var(--ok);  color: var(--ok); }
+  .chip.err { border-color: var(--bad); color: var(--bad); }
+
+  /* Barra de calidad */
+  .quality {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .quality .segs { display: flex; gap: 4px; flex: 1; }
+  .quality .seg {
+    height: 14px;
+    flex: 1;
+    border-radius: 3px;
+    background: var(--seg-off);
+    transition: background 0.25s;
+  }
+  .quality .label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    min-width: 84px;
+    text-align: right;
+  }
+
+  .stage {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 6px;
+  }
+  canvas { display: block; width: 100%; height: auto; }
+  .stage .overlay-msg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    font-size: 0.9rem;
+    color: var(--ink-dim);
+  }
+
+  .guide {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .guide .cell {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .guide .what { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-dim); }
+  .guide .dir  { font-size: 1.02rem; font-weight: 700; margin-top: 2px; }
+
+  .modes { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .modes button {
+    flex: 1;
+    padding: 10px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-dim);
+    font-size: 0.8rem;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .modes button.active { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+  .data {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .data .cell {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .data .k { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-dim); }
+  .data .v { font-size: 0.86rem; font-weight: 600; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .actions button {
+    flex: 1 1 30%;
+    padding: 11px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 0.84rem;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .actions button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+  .actions button:focus-visible, .modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .note { font-size: 0.7rem; color: var(--ink-dim); text-align: center; line-height: 1.45; }
+
+  dialog {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--ink);
+    max-width: min(92vw, 440px);
+    padding: 18px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.55); }
+  dialog h2 { margin: 0 0 8px; font-size: 1rem; }
+  dialog h3 { margin: 14px 0 4px; font-size: 0.85rem; }
+  dialog p, dialog li { color: var(--ink); }
+  dialog label { display: block; margin: 10px 0 4px; font-size: 0.78rem; color: var(--ink-dim); }
+  dialog input {
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 1rem;
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  dialog .row { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
+  dialog .row button {
+    padding: 9px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    font-family: inherit;
+    cursor: pointer;
+  }
+  dialog .row button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--ink);
+    color: var(--bg);
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+
+<div class="app">
+  <header>
+    <h1>AlinPolar<small>Alineación polar diurna</small></h1>
+    <div class="chips">
+      <span class="chip" id="chipGPS">GPS</span>
+      <span class="chip" id="chipSensor">Brújula</span>
+    </div>
+  </header>
+
+  <div class="quality">
+    <div class="segs">
+      <div class="seg" id="s0"></div><div class="seg" id="s1"></div><div class="seg" id="s2"></div><div class="seg" id="s3"></div><div class="seg" id="s4"></div>
+    </div>
+    <div class="label" id="qLabel">—</div>
+  </div>
+
+  <div class="stage">
+    <canvas id="cv" width="900" height="900"></canvas>
+    <div class="overlay-msg" id="overlayMsg">
+      <div id="overlayText">Pulsa <b>Iniciar</b> para activar los sensores y el GPS.<br>Usa el móvil al aire libre, lejos de los motores de la montura.</div>
+      <button class="startBtn" id="btnStartBig" style="padding:12px 28px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font-size:1rem;font-weight:700;font-family:inherit;cursor:pointer;">Iniciar</button>
+    </div>
+  </div>
+
+  <div class="guide">
+    <div class="cell">
+      <div class="what">Azimut (tornillos AZ)</div>
+      <div class="dir" id="gAz">—</div>
+    </div>
+    <div class="cell">
+      <div class="what">Altura (tornillo ALT)</div>
+      <div class="dir" id="gAlt">—</div>
+    </div>
+  </div>
+
+  <div class="modes" role="tablist" aria-label="Colocación del móvil">
+    <button id="modeFlat" class="active">📱 Tumbado en la zapata<br><span style="font-size:0.66rem">canto superior hacia el polo</span></button>
+    <button id="modeFinder">📷 Vertical en el buscador<br><span style="font-size:0.66rem">trasera/cámara hacia el polo</span></button>
+  </div>
+
+  <div class="data">
+    <div class="cell"><div class="k">Azimut eje</div><div class="v" id="dAz">—</div></div>
+    <div class="cell"><div class="k">Altura eje</div><div class="v" id="dAlt">—</div></div>
+    <div class="cell"><div class="k">Objetivo alt</div><div class="v" id="dTarget">—</div></div>
+    <div class="cell"><div class="k">Latitud</div><div class="v" id="dLat">—</div></div>
+    <div class="cell"><div class="k">Longitud</div><div class="v" id="dLon">—</div></div>
+    <div class="cell"><div class="k">Declinación</div><div class="v" id="dDecl">—</div></div>
+  </div>
+
+  <div class="actions">
+    <button id="btnSave">💾 Guardar offset</button>
+    <button id="btnReset">↺ Reset</button>
+    <button id="btnPos">📍 Posición</button>
+    <button id="btnTheme">🌙 Noche</button>
+    <button id="btnHelp">❓ Ayuda</button>
+  </div>
+
+  <div class="note" id="footNote">
+    Mantén el móvil alejado de motores, imanes y contrapesos.<br>
+    Si la brújula desvaría, calíbrala dibujando ochos en el aire con el móvil.
+  </div>
+</div>
+
+<dialog id="dlgPos">
+  <h2>Posición manual</h2>
+  <p style="font-size:0.8rem;color:var(--ink-dim)">Si el GPS no funciona, introduce tu posición. La declinación magnética se calcula automáticamente (modelo WMM2025).</p>
+  <label for="inLat">Latitud (grados, Norte +)</label>
+  <input id="inLat" type="number" step="0.0001" inputmode="decimal" placeholder="40.4168">
+  <label for="inLon">Longitud (grados, Este +)</label>
+  <input id="inLon" type="number" step="0.0001" inputmode="decimal" placeholder="-3.7038">
+  <div class="row">
+    <button id="posCancel">Cancelar</button>
+    <button id="posOk" class="primary">Usar posición</button>
+  </div>
+</dialog>
+
+<dialog id="dlgHelp">
+  <h2>Cómo poner en estación a pleno día</h2>
+  <ol style="padding-left:18px;margin:8px 0">
+    <li>Nivela el trípode con el nivel de burbuja de la montura.</li>
+    <li>Coloca el móvil: <b>tumbado</b> sobre la zapata cola de milano (pantalla arriba, canto superior mirando al polo) o <b>vertical</b> en la zapata del buscador (la cámara trasera mira al polo). Elige el modo correspondiente en la app.</li>
+    <li>Pulsa <b>Iniciar</b> y espera a que el GPS fije posición (chips en verde).</li>
+    <li>Mueve los tornillos de <b>azimut</b> y <b>altura</b> de la montura hasta centrar la retícula naranja en la diana. La app ya apunta al <b>norte verdadero</b> (corrige la declinación magnética) y a la altura igual a tu latitud (con refracción).</li>
+  </ol>
+  <h3>Guardar offset (precisión fina)</h3>
+  <p style="font-size:0.82rem">La brújula del móvil tiene un error típico de 1–3°. Para clavarla: una noche haz una alineación perfecta (con estrella polar o polar scope), coloca el móvil en su sitio y pulsa <b>Guardar offset</b>. La app memoriza la diferencia entre lo que mide el móvil y el polo real, por separado para cada modo. A partir de entonces la alineación diurna queda calibrada. <b>Reset</b> borra el offset del modo activo.</p>
+  <h3>Consejos</h3>
+  <ul style="padding-left:18px;margin:6px 0;font-size:0.82rem">
+    <li>Aleja el móvil de motores, imanes de la funda y piezas de acero; son la principal fuente de error.</li>
+    <li>Calibra la brújula (ochos en el aire) antes de empezar.</li>
+    <li>La diana cambia de escala automáticamente al acercarte (30° → 10° → 3°).</li>
+    <li>En el hemisferio sur la app apunta automáticamente al polo sur celeste.</li>
+  </ul>
+  <div class="row"><button id="helpOk" class="primary">Entendido</button></div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script type="text/plain" id="wmm-cof">
+2025.0            WMM-2025        11/13/2024
+  1  0  -29351.8       0.0       12.0        0.0
+  1  1   -1410.8    4545.4        9.7      -21.5
+  2  0   -2556.6       0.0      -11.6        0.0
+  2  1    2951.1   -3133.6       -5.2      -27.7
+  2  2    1649.3    -815.1       -8.0      -12.1
+  3  0    1361.0       0.0       -1.3        0.0
+  3  1   -2404.1     -56.6       -4.2        4.0
+  3  2    1243.8     237.5        0.4       -0.3
+  3  3     453.6    -549.5      -15.6       -4.1
+  4  0     895.0       0.0       -1.6        0.0
+  4  1     799.5     278.6       -2.4       -1.1
+  4  2      55.7    -133.9       -6.0        4.1
+  4  3    -281.1     212.0        5.6        1.6
+  4  4      12.1    -375.6       -7.0       -4.4
+  5  0    -233.2       0.0        0.6        0.0
+  5  1     368.9      45.4        1.4       -0.5
+  5  2     187.2     220.2        0.0        2.2
+  5  3    -138.7    -122.9        0.6        0.4
+  5  4    -142.0      43.0        2.2        1.7
+  5  5      20.9     106.1        0.9        1.9
+  6  0      64.4       0.0       -0.2        0.0
+  6  1      63.8     -18.4       -0.4        0.3
+  6  2      76.9      16.8        0.9       -1.6
+  6  3    -115.7      48.8        1.2       -0.4
+  6  4     -40.9     -59.8       -0.9        0.9
+  6  5      14.9      10.9        0.3        0.7
+  6  6     -60.7      72.7        0.9        0.9
+  7  0      79.5       0.0       -0.0        0.0
+  7  1     -77.0     -48.9       -0.1        0.6
+  7  2      -8.8     -14.4       -0.1        0.5
+  7  3      59.3      -1.0        0.5       -0.8
+  7  4      15.8      23.4       -0.1        0.0
+  7  5       2.5      -7.4       -0.8       -1.0
+  7  6     -11.1     -25.1       -0.8        0.6
+  7  7      14.2      -2.3        0.8       -0.2
+  8  0      23.2       0.0       -0.1        0.0
+  8  1      10.8       7.1        0.2       -0.2
+  8  2     -17.5     -12.6        0.0        0.5
+  8  3       2.0      11.4        0.5       -0.4
+  8  4     -21.7      -9.7       -0.1        0.4
+  8  5      16.9      12.7        0.3       -0.5
+  8  6      15.0       0.7        0.2       -0.6
+  8  7     -16.8      -5.2       -0.0        0.3
+  8  8       0.9       3.9        0.2        0.2
+  9  0       4.6       0.0       -0.0        0.0
+  9  1       7.8     -24.8       -0.1       -0.3
+  9  2       3.0      12.2        0.1        0.3
+  9  3      -0.2       8.3        0.3       -0.3
+  9  4      -2.5      -3.3       -0.3        0.3
+  9  5     -13.1      -5.2        0.0        0.2
+  9  6       2.4       7.2        0.3       -0.1
+  9  7       8.6      -0.6       -0.1       -0.2
+  9  8      -8.7       0.8        0.1        0.4
+  9  9     -12.9      10.0       -0.1        0.1
+ 10  0      -1.3       0.0        0.1        0.0
+ 10  1      -6.4       3.3        0.0        0.0
+ 10  2       0.2       0.0        0.1       -0.0
+ 10  3       2.0       2.4        0.1       -0.2
+ 10  4      -1.0       5.3       -0.0        0.1
+ 10  5      -0.6      -9.1       -0.3       -0.1
+ 10  6      -0.9       0.4        0.0        0.1
+ 10  7       1.5      -4.2       -0.1        0.0
+ 10  8       0.9      -3.8       -0.1       -0.1
+ 10  9      -2.7       0.9       -0.0        0.2
+ 10 10      -3.9      -9.1       -0.0       -0.0
+ 11  0       2.9       0.0        0.0        0.0
+ 11  1      -1.5       0.0       -0.0       -0.0
+ 11  2      -2.5       2.9        0.0        0.1
+ 11  3       2.4      -0.6        0.0       -0.0
+ 11  4      -0.6       0.2        0.0        0.1
+ 11  5      -0.1       0.5       -0.1       -0.0
+ 11  6      -0.6      -0.3        0.0       -0.0
+ 11  7      -0.1      -1.2       -0.0        0.1
+ 11  8       1.1      -1.7       -0.1       -0.0
+ 11  9      -1.0      -2.9       -0.1        0.0
+ 11 10      -0.2      -1.8       -0.1        0.0
+ 11 11       2.6      -2.3       -0.1        0.0
+ 12  0      -2.0       0.0        0.0        0.0
+ 12  1      -0.2      -1.3        0.0       -0.0
+ 12  2       0.3       0.7       -0.0        0.0
+ 12  3       1.2       1.0       -0.0       -0.1
+ 12  4      -1.3      -1.4       -0.0        0.1
+ 12  5       0.6      -0.0       -0.0       -0.0
+ 12  6       0.6       0.6        0.1       -0.0
+ 12  7       0.5      -0.1       -0.0       -0.0
+ 12  8      -0.1       0.8        0.0        0.0
+ 12  9      -0.4       0.1        0.0       -0.0
+ 12 10      -0.2      -1.0       -0.1       -0.0
+ 12 11      -1.3       0.1       -0.0        0.0
+ 12 12      -0.7       0.2       -0.1       -0.1
+999999999999999999999999999999999999999999999999
+999999999999999999999999999999999999999999999999
+</script>
+
+<script>
+'use strict';
+/* ================= WMM2025 — declinación magnética =================
+   Port del algoritmo GEOMAG de la NOAA. Validado contra los valores de
+   test oficiales WMM2025 (43N 93E 65km 2025.0 → D=0.4964°). */
+function createWMM(cofText) {
+  const MAXORD = 12, N = MAXORD + 1;
+  const mk = () => Array.from({ length: N }, () => new Float64Array(N));
+  const c = mk(), cd = mk(), k = mk(), snorm = mk();
+  const fn = new Float64Array(N), fm = new Float64Array(N);
+  let epoch = 0, first = true;
+  for (const line of cofText.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith('9999')) continue;
+    const p = t.split(/\s+/);
+    if (first) { epoch = parseFloat(p[0]); first = false; continue; }
+    if (p.length < 6) continue;
+    const n = +p[0], m = +p[1];
+    if (m <= n && n <= MAXORD) {
+      c[m][n] = +p[2]; cd[m][n] = +p[4];
+      if (m !== 0) { c[n][m - 1] = +p[3]; cd[n][m - 1] = +p[5]; }
+    }
+  }
+  snorm[0][0] = 1;
+  for (let n = 1; n <= MAXORD; n++) {
+    snorm[0][n] = snorm[0][n - 1] * (2 * n - 1) / n;
+    let j = 2;
+    for (let m = 0; m <= n; m++) {
+      k[m][n] = ((n - 1) * (n - 1) - m * m) / ((2 * n - 1) * (2 * n - 3));
+      if (m > 0) {
+        const flnmj = ((n - m + 1) * j) / (n + m);
+        snorm[m][n] = snorm[m - 1][n] * Math.sqrt(flnmj);
+        j = 1;
+        c[n][m - 1] *= snorm[m][n]; cd[n][m - 1] *= snorm[m][n];
+      }
+      c[m][n] *= snorm[m][n]; cd[m][n] *= snorm[m][n];
+    }
+    fn[n] = n + 1; fm[n] = n;
+  }
+  k[1][1] = 0; fm[0] = 0;
+  const A = 6378.137, B = 6356.7523142, RE = 6371.2;
+  const A2 = A * A, B2 = B * B, C2 = A2 - B2, A4 = A2 * A2, B4 = B2 * B2, C4 = A4 - B4;
+
+  function field(glat, glon, altKm, yearDec) {
+    const D2R = Math.PI / 180, dt = yearDec - epoch;
+    const rlat = glat * D2R, rlon = glon * D2R;
+    const srlon = Math.sin(rlon), srlat = Math.sin(rlat);
+    const crlon = Math.cos(rlon), crlat = Math.cos(rlat);
+    const srlat2 = srlat * srlat, crlat2 = crlat * crlat, alt = altKm;
+    const sp = new Float64Array(N), cp = new Float64Array(N), pp = new Float64Array(N);
+    const p = mk(), dp = mk(), tc = mk();
+    sp[1] = srlon; cp[1] = crlon; cp[0] = 1; pp[0] = 1; p[0][0] = 1;
+    const q = Math.sqrt(A2 - C2 * srlat2), q1 = alt * q;
+    const q2 = ((q1 + A2) / (q1 + B2)) ** 2;
+    const ct = srlat / Math.sqrt(q2 * crlat2 + srlat2);
+    const st = Math.sqrt(1 - ct * ct);
+    const r = Math.sqrt(alt * alt + 2 * q1 + (A4 - C4 * srlat2) / (q * q));
+    const d = Math.sqrt(A2 * crlat2 + B2 * srlat2);
+    const ca = (alt + d) / r;
+    const sa = C2 * crlat * srlat / (r * d);
+    for (let m = 2; m <= MAXORD; m++) {
+      sp[m] = sp[1] * cp[m - 1] + cp[1] * sp[m - 1];
+      cp[m] = cp[1] * cp[m - 1] - sp[1] * sp[m - 1];
+    }
+    const aor = RE / r;
+    let ar = aor * aor, br = 0, bt = 0, bp = 0, bpp = 0;
+    for (let n = 1; n <= MAXORD; n++) {
+      ar *= aor;
+      for (let m = 0; m <= n; m++) {
+        if (n === m) {
+          p[m][n] = st * p[m - 1][n - 1];
+          dp[m][n] = st * dp[m - 1][n - 1] + ct * p[m - 1][n - 1];
+        } else if (n === 1 && m === 0) {
+          p[m][n] = ct * p[m][n - 1];
+          dp[m][n] = ct * dp[m][n - 1] - st * p[m][n - 1];
+        } else if (n > 1 && n !== m) {
+          if (m > n - 2) { p[m][n - 2] = 0; dp[m][n - 2] = 0; }
+          p[m][n] = ct * p[m][n - 1] - k[m][n] * p[m][n - 2];
+          dp[m][n] = ct * dp[m][n - 1] - st * p[m][n - 1] - k[m][n] * dp[m][n - 2];
+        }
+        tc[m][n] = c[m][n] + dt * cd[m][n];
+        if (m !== 0) tc[n][m - 1] = c[n][m - 1] + dt * cd[n][m - 1];
+        const par = ar * p[m][n];
+        let t1, t2;
+        if (m === 0) { t1 = tc[m][n] * cp[m]; t2 = tc[m][n] * sp[m]; }
+        else {
+          t1 = tc[m][n] * cp[m] + tc[n][m - 1] * sp[m];
+          t2 = tc[m][n] * sp[m] - tc[n][m - 1] * cp[m];
+        }
+        bt -= ar * t1 * dp[m][n];
+        bp += fm[m] * t2 * par;
+        br += fn[n] * t1 * par;
+        if (st === 0 && m === 1) {
+          pp[n] = (n === 1) ? pp[n - 1] : ct * pp[n - 1] - k[m][n] * pp[n - 2];
+          bpp += fm[m] * t2 * ar * pp[n];
+        }
+      }
+    }
+    bp = (st === 0) ? bpp : bp / st;
+    const bx = -bt * ca - br * sa, by = bp, bz = bt * sa - br * ca;
+    const bh = Math.hypot(bx, by);
+    const R2D = 180 / Math.PI;
+    return { dec: Math.atan2(by, bx) * R2D, dip: Math.atan2(bz, bh) * R2D, ti: Math.hypot(bh, bz) };
+  }
+  return { field, epoch };
+}
+function decimalYear(date) {
+  const y = date.getUTCFullYear();
+  const s = Date.UTC(y, 0, 1), e = Date.UTC(y + 1, 0, 1);
+  return y + (date.getTime() - s) / (e - s);
+}
+
+/* ================= Estado de la app ================= */
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const wrap180 = a => { a = a % 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; };
+
+const wmm = createWMM($('wmm-cof').textContent);
+
+const state = {
+  running: false,
+  mode: localStorage.getItem('ap.mode') || 'flat',   // 'flat' | 'finder'
+  theme: localStorage.getItem('ap.theme') || 'day',
+  pos: null,            // {lat, lon, altKm, acc, manual}
+  decl: null,           // declinación magnética (Este +)
+  target: null,         // {az, alt} donde debe apuntar el eje AR (norte verdadero)
+  offsets: JSON.parse(localStorage.getItem('ap.offsets') || '{"flat":null,"finder":null}'),
+  vec: null,            // vector suavizado (marco tierra: x=E, y=N, z=Up)
+  lastEvent: 0,
+  absolute: false,
+  range: 30,            // escala de la diana en grados
+};
+
+/* ================= Tema ================= */
+function applyTheme() {
+  document.documentElement.setAttribute('data-app-theme', state.theme === 'night' ? 'night' : 'day');
+  $('btnTheme').textContent = state.theme === 'night' ? '☀️ Día' : '🌙 Noche';
+  localStorage.setItem('ap.theme', state.theme);
+}
+$('btnTheme').onclick = () => { state.theme = state.theme === 'night' ? 'day' : 'night'; applyTheme(); draw(); };
+applyTheme();
+
+/* ================= Toast ================= */
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ================= Posición / objetivo ================= */
+function refractionDeg(hDeg) {
+  // Fórmula de Bennett (minutos de arco → grados), condiciones estándar
+  return 1.02 / Math.tan((hDeg + 10.3 / (hDeg + 5.11)) * D2R) / 60;
+}
+function setPosition(lat, lon, altKm, acc, manual) {
+  state.pos = { lat, lon, altKm: altKm || 0, acc, manual: !!manual };
+  state.decl = wmm.field(lat, lon, state.pos.altKm, decimalYear(new Date())).dec;
+  const south = lat < 0;
+  const alt = Math.abs(lat);
+  state.target = { az: south ? 180 : 0, alt: alt + refractionDeg(alt) };
+  $('dLat').textContent = lat.toFixed(4) + '°';
+  $('dLon').textContent = lon.toFixed(4) + '°';
+  $('dDecl').textContent = (state.decl >= 0 ? '+' : '') + state.decl.toFixed(2) + '°';
+  $('dTarget').textContent = state.target.alt.toFixed(2) + '°';
+  const chip = $('chipGPS');
+  chip.classList.remove('err');
+  chip.classList.add('on');
+  chip.textContent = manual ? 'POS manual' : 'GPS ±' + (acc != null ? Math.round(acc) + ' m' : '?');
+  localStorage.setItem('ap.lastpos', JSON.stringify({ lat, lon }));
+}
+function startGPS() {
+  if (!('geolocation' in navigator)) { gpsFail('Sin GPS'); return; }
+  navigator.geolocation.watchPosition(p => {
+    if (state.pos && state.pos.manual) return; // el usuario fijó posición a mano
+    setPosition(p.coords.latitude, p.coords.longitude, (p.coords.altitude || 0) / 1000, p.coords.accuracy, false);
+  }, e => gpsFail(e.code === 1 ? 'GPS denegado' : 'GPS sin señal'), {
+    enableHighAccuracy: true, maximumAge: 30000, timeout: 20000,
+  });
+}
+function gpsFail(msg) {
+  const chip = $('chipGPS');
+  if (!state.pos) { chip.classList.add('err'); chip.textContent = msg; toast(msg + ' — introduce la posición a mano (📍)'); }
+}
+
+/* Posición manual */
+$('btnPos').onclick = () => {
+  const last = JSON.parse(localStorage.getItem('ap.lastpos') || 'null');
+  if (last) { $('inLat').value = last.lat.toFixed(4); $('inLon').value = last.lon.toFixed(4); }
+  $('dlgPos').showModal();
+};
+$('posCancel').onclick = () => $('dlgPos').close();
+$('posOk').onclick = () => {
+  const lat = parseFloat($('inLat').value), lon = parseFloat($('inLon').value);
+  if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 89.9 || Math.abs(lon) > 180) { toast('Posición no válida'); return; }
+  setPosition(lat, lon, 0, null, true);
+  $('dlgPos').close();
+};
+
+/* ================= Sensores de orientación ================= */
+function rotMatrix(alpha, beta, gamma) {
+  const a = alpha * D2R, b = beta * D2R, g = gamma * D2R;
+  const cA = Math.cos(a), sA = Math.sin(a);
+  const cB = Math.cos(b), sB = Math.sin(b);
+  const cG = Math.cos(g), sG = Math.sin(g);
+  // R = Rz(α)·Rx(β)·Ry(γ) — transforma coords del dispositivo al marco tierra (x=Este, y=Norte, z=Arriba)
+  return [
+    cA * cG - sA * sB * sG, -sA * cB, cA * sG + sA * sB * cG,
+    sA * cG + cA * sB * sG,  cA * cB, sA * sG - cA * sB * cG,
+    -cB * sG,                sB,      cB * cG,
+  ];
+}
+function screenTopAxis() {
+  // Vector (en coords del dispositivo) del canto superior VISIBLE de la pantalla,
+  // compensando la rotación automática del interfaz
+  const ang = (screen.orientation && screen.orientation.angle) || 0;
+  switch (ang) {
+    case 90:  return [-1, 0, 0];
+    case 180: return [0, -1, 0];
+    case 270: return [1, 0, 0];
+    default:  return [0, 1, 0];
+  }
+}
+function onOrient(e) {
+  let { alpha, beta, gamma } = e;
+  if (alpha == null || beta == null || gamma == null) return;
+  let absolute = e.absolute === true || e.type === 'deviceorientationabsolute';
+  if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) {
+    alpha = 360 - e.webkitCompassHeading;  // iOS: reconstruir alpha absoluto desde la brújula
+    absolute = true;
+  }
+  state.absolute = absolute;
+  state.lastEvent = performance.now();
+
+  const m = rotMatrix(alpha, beta, gamma);
+  let d; // eje que apunta al polo, en coords del dispositivo
+  if (state.mode === 'flat') d = screenTopAxis();
+  else d = [0, 0, -1]; // trasera del móvil (cámara)
+  // v = R · d  (marco tierra)
+  const v = [
+    m[0] * d[0] + m[1] * d[1] + m[2] * d[2],
+    m[3] * d[0] + m[4] * d[1] + m[5] * d[2],
+    m[6] * d[0] + m[7] * d[1] + m[8] * d[2],
+  ];
+  // Suavizado exponencial sobre el vector (evita problemas de envolvente en ángulos)
+  if (!state.vec) state.vec = v;
+  else {
+    const K = 0.18;
+    for (let i = 0; i < 3; i++) state.vec[i] += K * (v[i] - state.vec[i]);
+  }
+}
+
+function startSensors() {
+  const attach = () => {
+    let gotAbs = false;
+    if ('ondeviceorientationabsolute' in window) {
+      window.addEventListener('deviceorientationabsolute', ev => { gotAbs = true; onOrient(ev); }, true);
+    }
+    setTimeout(() => {
+      if (!gotAbs) window.addEventListener('deviceorientation', onOrient, true);
+    }, 1200);
+    state.running = true;
+    $('overlayMsg').style.display = 'none';
+    requestWakeLock();
+    startGPS();
+  };
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission()
+      .then(s => { if (s === 'granted') attach(); else toast('Permiso de sensores denegado'); })
+      .catch(() => toast('No se pudo pedir permiso de sensores'));
+  } else attach();
+}
+$('btnStartBig').onclick = startSensors;
+
+/* Pantalla siempre encendida */
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch (_) { /* no crítico */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.running) requestWakeLock();
+});
+
+/* ================= Modos ================= */
+function setMode(mode) {
+  state.mode = mode;
+  state.vec = null; // reiniciar suavizado
+  localStorage.setItem('ap.mode', mode);
+  $('modeFlat').classList.toggle('active', mode === 'flat');
+  $('modeFinder').classList.toggle('active', mode === 'finder');
+}
+$('modeFlat').onclick = () => setMode('flat');
+$('modeFinder').onclick = () => setMode('finder');
+setMode(state.mode);
+
+/* ================= Offset de calibración ================= */
+let lastRawErr = null; // {dAz, dAlt} sin offset, para poder guardarlo
+$('btnSave').onclick = () => {
+  if (!lastRawErr) { toast('Aún no hay lectura de sensores'); return; }
+  state.offsets[state.mode] = { dAz: lastRawErr.dAz, dAlt: lastRawErr.dAlt };
+  localStorage.setItem('ap.offsets', JSON.stringify(state.offsets));
+  toast('Offset guardado para el modo ' + (state.mode === 'flat' ? 'tumbado' : 'vertical'));
+};
+$('btnReset').onclick = () => {
+  state.offsets[state.mode] = null;
+  localStorage.setItem('ap.offsets', JSON.stringify(state.offsets));
+  toast('Offset borrado (' + (state.mode === 'flat' ? 'tumbado' : 'vertical') + ')');
+};
+
+/* ================= Ayuda ================= */
+$('btnHelp').onclick = () => $('dlgHelp').showModal();
+$('helpOk').onclick = () => $('dlgHelp').close();
+
+/* ================= Cálculo del error ================= */
+function computeError() {
+  if (!state.vec || !state.target || state.decl == null) return null;
+  const [vx, vy, vz] = state.vec;
+  const norm = Math.hypot(vx, vy, vz) || 1;
+  const azMag = Math.atan2(vx, vy) * R2D;          // respecto al norte magnético
+  const azTrue = azMag + state.decl;                // norte verdadero
+  const alt = Math.asin(Math.max(-1, Math.min(1, vz / norm))) * R2D;
+  let dAz = wrap180(azTrue - state.target.az);
+  let dAlt = alt - state.target.alt;
+  lastRawErr = { dAz, dAlt };
+  const off = state.offsets[state.mode];
+  if (off) { dAz = wrap180(dAz - off.dAz); dAlt -= off.dAlt; }
+  const cosA = Math.cos(alt * D2R);
+  return { dAz, dAlt, dAzSky: dAz * cosA, azTrue, alt, calibrated: !!off };
+}
+
+/* ================= Render ================= */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const css = () => getComputedStyle(document.documentElement);
+
+function drawDial(err) {
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
+  const C = css();
+  const ring = C.getPropertyValue('--ring').trim();
+  const ink = C.getPropertyValue('--ink').trim();
+  const dim = C.getPropertyValue('--ink-dim').trim();
+  const targetCol = C.getPropertyValue('--target').trim();
+  const reticle = C.getPropertyValue('--reticle').trim();
+  ctx.clearRect(0, 0, W, H);
+  const Rpx = W * 0.42;
+
+  // Escala adaptativa con histéresis
+  if (err) {
+    const m = Math.max(Math.abs(err.dAzSky), Math.abs(err.dAlt));
+    if (state.range === 30 && m < 7) state.range = 10;
+    else if (state.range === 10 && m < 2.2) state.range = 3;
+    else if (state.range === 3 && m > 2.8) state.range = 10;
+    else if (state.range === 10 && m > 9) state.range = 30;
+  }
+  const range = state.range;
+
+  // Anillos
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = ring;
+  ctx.fillStyle = dim;
+  ctx.font = '28px system-ui';
+  ctx.textAlign = 'left';
+  for (const f of [1, 0.5, 0.2]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, Rpx * f, 0, Math.PI * 2);
+    ctx.stroke();
+    const deg = range * f;
+    ctx.fillText((deg < 1 ? deg.toFixed(1) : deg.toFixed(0)) + '°', cx + Rpx * f * 0.7071 + 8, cy - Rpx * f * 0.7071 - 8);
+  }
+
+  // Cruz del objetivo (el polo celeste)
+  ctx.strokeStyle = targetCol;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx - Rpx, cy); ctx.lineTo(cx + Rpx, cy);
+  ctx.moveTo(cx, cy - Rpx); ctx.lineTo(cx, cy + Rpx);
+  ctx.stroke();
+
+  // Etiquetas
+  ctx.fillStyle = dim;
+  ctx.font = '30px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText('Arriba', cx, cy - Rpx - 20);
+  ctx.fillText('Abajo', cx, cy + Rpx + 42);
+  ctx.textAlign = 'right'; ctx.fillText('O', cx - Rpx - 14, cy + 10);
+  ctx.textAlign = 'left';  ctx.fillText('E', cx + Rpx + 14, cy + 10);
+
+  if (!err) return;
+
+  // Retícula: dónde apunta el eje AR respecto al polo
+  const px = cx + (err.dAzSky / range) * Rpx;
+  const py = cy - (err.dAlt / range) * Rpx;
+  const cpx = Math.max(cx - Rpx, Math.min(cx + Rpx, px));
+  const cpy = Math.max(cy - Rpx, Math.min(cy + Rpx, py));
+  ctx.strokeStyle = reticle;
+  ctx.fillStyle = reticle;
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(cpx, cpy, 34, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cpx, cpy, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cpx - 52, cpy); ctx.lineTo(cpx - 22, cpy);
+  ctx.moveTo(cpx + 22, cpy); ctx.lineTo(cpx + 52, cpy);
+  ctx.moveTo(cpx, cpy - 52); ctx.lineTo(cpx, cpy - 22);
+  ctx.moveTo(cpx, cpy + 22); ctx.lineTo(cpx, cpy + 52);
+  ctx.stroke();
+
+  // Marca de calibración
+  if (err.calibrated) {
+    ctx.fillStyle = ink;
+    ctx.font = '26px system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillText('✓ offset', 18, H - 20);
+  }
+}
+
+function fmtDir(v, pos, neg, unit) {
+  if (v == null) return '—';
+  const a = Math.abs(v);
+  const txt = a < 0.1 ? '✓ OK' : (v > 0 ? pos : neg) + ' ' + (a >= 10 ? a.toFixed(0) : a.toFixed(1)) + unit;
+  return txt;
+}
+
+const qualityLabels = ['Muy lejos', 'Lejos', 'Cerca', 'Muy cerca', '¡Perfecto!'];
+function updateQuality(err) {
+  const segs = [$('s0'), $('s1'), $('s2'), $('s3'), $('s4')];
+  const C = css();
+  const colors = [C.getPropertyValue('--bad'), C.getPropertyValue('--bad'), C.getPropertyValue('--warn'), C.getPropertyValue('--warn'), C.getPropertyValue('--ok')];
+  let level = -1;
+  if (err) {
+    const m = Math.max(Math.abs(err.dAzSky), Math.abs(err.dAlt));
+    level = m <= 0.35 ? 4 : m <= 1 ? 3 : m <= 3 ? 2 : m <= 8 ? 1 : 0;
+  }
+  segs.forEach((s, i) => { s.style.background = (level >= i && level >= 0) ? colors[i] : ''; });
+  $('qLabel').textContent = level >= 0 ? qualityLabels[level] : '—';
+  $('qLabel').style.color = level === 4 ? css().getPropertyValue('--ok') : '';
+}
+
+function tick() {
+  const stale = state.running && (performance.now() - state.lastEvent > 3000);
+  const chipS = $('chipSensor');
+  if (state.running) {
+    if (stale) { chipS.classList.remove('on'); chipS.classList.add('err'); chipS.textContent = 'Sin sensores'; }
+    else {
+      chipS.classList.remove('err'); chipS.classList.add('on');
+      chipS.textContent = state.absolute ? 'Brújula OK' : 'Brújula ~';
+    }
+  }
+  const err = (state.running && !stale) ? computeError() : null;
+  drawDial(err);
+  updateQuality(err);
+  if (err) {
+    $('gAz').textContent = fmtDir(err.dAz, '← gira a la izq.', '→ gira a la dcha.', '°');
+    $('gAlt').textContent = fmtDir(err.dAlt, '↓ baja', '↑ sube', '°');
+    $('dAz').textContent = (((err.azTrue % 360) + 360) % 360).toFixed(1) + '°';
+    $('dAlt').textContent = err.alt.toFixed(1) + '°';
+  } else if (state.running) {
+    $('gAz').textContent = '—'; $('gAlt').textContent = '—';
+  }
+  requestAnimationFrame(tick);
+}
+function draw() { /* forzar repintado tras cambio de tema */ }
+requestAnimationFrame(tick);
+
+/* PWA: service worker para funcionar sin conexión (solo bajo HTTPS) */
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+/* Aviso si la app está incrustada en un iframe: las políticas de permisos
+   del contenedor suelen bloquear GPS y sensores (p. ej. visores de artifacts) */
+try {
+  if (window.top !== window.self) {
+    $('overlayText').innerHTML = '⚠️ Esta página está <b>incrustada dentro de otra</b> y el contenedor bloquea el GPS y los sensores.<br>Abre la app en su propia pestaña (URL directa de GitHub Pages) para que funcione.';
+  }
+} catch (_) { /* cross-origin: también es iframe */ }
+
+/* Restaurar última posición conocida para tener objetivo aunque el GPS tarde */
+const last = JSON.parse(localStorage.getItem('ap.lastpos') || 'null');
+if (last) setPosition(last.lat, last.lon, 0, null, false), $('chipGPS').textContent = 'GPS (memoria)';
+</script>
