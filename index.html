@@ -199,6 +199,23 @@
 
   .note { font-size: 0.7rem; color: var(--ink-dim); text-align: center; line-height: 1.45; }
 
+  .calib {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid var(--warn);
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    animation: calibPulse 1.6s ease-in-out infinite;
+  }
+  .calib .icon { font-size: 1.3rem; }
+  @keyframes calibPulse { 50% { border-color: color-mix(in srgb, var(--warn) 35%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .calib { animation: none; } }
+
   dialog {
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -279,6 +296,11 @@
       <div id="overlayText">Pulsa <b>Iniciar</b> para activar los sensores y el GPS.<br>Usa el móvil al aire libre, lejos de los motores de la montura.</div>
       <button class="startBtn" id="btnStartBig" style="padding:12px 28px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font-size:1rem;font-weight:700;font-family:inherit;cursor:pointer;">Iniciar</button>
     </div>
+  </div>
+
+  <div class="calib" id="calibBanner" hidden>
+    <span class="icon">🧲</span>
+    <span id="calibText">Brújula imprecisa: aparta el móvil de motores, imanes y metales, y <b>dibuja ochos en el aire</b> girándolo en todos los ejes para calibrarla.</span>
   </div>
 
   <div class="guide">
@@ -676,6 +698,51 @@ function screenTopAxis() {
     default:  return [0, 1, 0];
   }
 }
+/* ---- Detección de brújula descalibrada / interferencia magnética ----
+   iOS expone webkitCompassAccuracy (grados; -1 = sin calibrar). Android web
+   no da el estado de calibración, así que se detecta heurísticamente: si el
+   móvil está quieto (altura estable) pero el azimut tiene ruido o saltos,
+   la brújula necesita calibración o hay un imán/motor cerca. */
+const calib = { hist: [], warn: false, lastBad: 0, wasWarn: false };
+function noteSample(azMagRaw, altRaw) {
+  const now = performance.now();
+  calib.hist.push({ t: now, az: azMagRaw, alt: altRaw });
+  while (calib.hist.length && now - calib.hist[0].t > 2500) calib.hist.shift();
+  const n = calib.hist.length;
+  if (n < 12 || now - calib.hist[0].t < 1200) return;
+  let sx = 0, sy = 0, sa = 0, sa2 = 0, maxJump = 0;
+  for (let i = 0; i < n; i++) {
+    const h = calib.hist[i];
+    sx += Math.cos(h.az * D2R); sy += Math.sin(h.az * D2R);
+    sa += h.alt; sa2 += h.alt * h.alt;
+    if (i > 0) maxJump = Math.max(maxJump, Math.abs(wrap180(h.az - calib.hist[i - 1].az)));
+  }
+  // Desviación típica circular del azimut y lineal de la altura
+  const R = Math.hypot(sx, sy) / n;
+  const azStd = Math.sqrt(Math.max(0, -2 * Math.log(Math.max(R, 1e-9)))) * R2D;
+  const altStd = Math.sqrt(Math.max(0, sa2 / n - (sa / n) ** 2));
+  const still = altStd < 0.3;               // el móvil no se está moviendo
+  if (still && (azStd > 2 || maxJump > 6)) {
+    calib.warn = true; calib.lastBad = now;
+  } else if (still && azStd < 0.8 && maxJump < 2 && now - calib.lastBad > 8000) {
+    calib.warn = false;
+  }
+  updateCalibBanner();
+}
+function flagCompassAccuracy(acc) {
+  // iOS: acc en grados, -1 = inválido/sin calibrar
+  const now = performance.now();
+  if (acc < 0 || acc > 25) { calib.warn = true; calib.lastBad = now; }
+  else if (acc >= 0 && acc < 15 && now - calib.lastBad > 5000) calib.warn = false;
+  updateCalibBanner();
+}
+function updateCalibBanner() {
+  if (calib.warn === calib.wasWarn) return;
+  calib.wasWarn = calib.warn;
+  $('calibBanner').hidden = !calib.warn;
+  if (!calib.warn) toast('Brújula estable ✓');
+}
+
 function onOrient(e) {
   let { alpha, beta, gamma } = e;
   if (alpha == null || beta == null || gamma == null) return;
@@ -683,6 +750,7 @@ function onOrient(e) {
   if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) {
     alpha = 360 - e.webkitCompassHeading;  // iOS: reconstruir alpha absoluto desde la brújula
     absolute = true;
+    if (e.webkitCompassAccuracy != null && !isNaN(e.webkitCompassAccuracy)) flagCompassAccuracy(e.webkitCompassAccuracy);
   }
   state.absolute = absolute;
   state.lastEvent = performance.now();
@@ -697,6 +765,9 @@ function onOrient(e) {
     m[3] * d[0] + m[4] * d[1] + m[5] * d[2],
     m[6] * d[0] + m[7] * d[1] + m[8] * d[2],
   ];
+  // Muestra cruda para el detector de calibración (sin suavizar)
+  const nrm = Math.hypot(v[0], v[1], v[2]) || 1;
+  noteSample(Math.atan2(v[0], v[1]) * R2D, Math.asin(Math.max(-1, Math.min(1, v[2] / nrm))) * R2D);
   // Suavizado exponencial sobre el vector (evita problemas de envolvente en ángulos)
   if (!state.vec) state.vec = v;
   else {
@@ -744,6 +815,7 @@ document.addEventListener('visibilitychange', () => {
 function setMode(mode) {
   state.mode = mode;
   state.vec = null; // reiniciar suavizado
+  calib.hist.length = 0; // el cambio de eje no debe disparar el aviso de calibración
   localStorage.setItem('ap.mode', mode);
   $('modeFlat').classList.toggle('active', mode === 'flat');
   $('modeFinder').classList.toggle('active', mode === 'finder');
