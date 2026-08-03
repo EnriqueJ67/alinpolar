@@ -338,7 +338,8 @@
 
   <div class="note" id="footNote">
     Mantén el móvil alejado de motores, imanes y contrapesos.<br>
-    Si la brújula desvaría, calíbrala dibujando ochos en el aire con el móvil.
+    Si la brújula desvaría, calíbrala dibujando ochos en el aire con el móvil.<br>
+    <span id="appVer" style="opacity:0.75"></span>
   </div>
 </div>
 
@@ -1045,9 +1046,23 @@ function tick() {
 function draw() { /* forzar repintado tras cambio de tema */ }
 requestAnimationFrame(tick);
 
+/* Versión visible (mantener en sintonía con CACHE de sw.js) */
+const APP_VERSION = 'v4 · 3 ago 2026';
+$('appVer').textContent = 'AlinPolar ' + APP_VERSION + ' · WMM2025';
+
 /* PWA: service worker para funcionar sin conexión (solo bajo HTTPS) */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          toast('Hay una versión nueva — recarga la app para aplicarla');
+        }
+      });
+    });
+  }).catch(() => {}));
 }
 
 /* Aviso si la app está incrustada en un iframe: las políticas de permisos

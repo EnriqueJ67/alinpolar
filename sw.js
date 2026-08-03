@@ -1,5 +1,5 @@
 // Service worker: cache-first para funcionar sin conexión en el campo
-const CACHE = 'alinpolar-v3';
+const CACHE = 'alinpolar-v4';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
