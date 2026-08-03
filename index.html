@@ -703,29 +703,34 @@ function screenTopAxis() {
    no da el estado de calibración, así que se detecta heurísticamente: si el
    móvil está quieto (altura estable) pero el azimut tiene ruido o saltos,
    la brújula necesita calibración o hay un imán/motor cerca. */
-const calib = { hist: [], warn: false, lastBad: 0, wasWarn: false };
+const calib = { hist: [], warn: false, lastBad: 0, badSince: 0, wasWarn: false };
 function noteSample(azMagRaw, altRaw) {
   const now = performance.now();
-  calib.hist.push({ t: now, az: azMagRaw, alt: altRaw });
-  while (calib.hist.length && now - calib.hist[0].t > 2500) calib.hist.shift();
-  const n = calib.hist.length;
-  if (n < 12 || now - calib.hist[0].t < 1200) return;
-  let sx = 0, sy = 0, sa = 0, sa2 = 0, maxJump = 0;
+  const h = calib.hist;
+  h.push({ t: now, az: azMagRaw, alt: altRaw });
+  while (h.length && now - h[0].t > 2500) h.shift();
+  const n = h.length;
+  if (n < 15 || now - h[0].t < 1500) return;
+  let sa = 0, sa2 = 0, path = 0;
   for (let i = 0; i < n; i++) {
-    const h = calib.hist[i];
-    sx += Math.cos(h.az * D2R); sy += Math.sin(h.az * D2R);
-    sa += h.alt; sa2 += h.alt * h.alt;
-    if (i > 0) maxJump = Math.max(maxJump, Math.abs(wrap180(h.az - calib.hist[i - 1].az)));
+    sa += h[i].alt; sa2 += h[i].alt * h[i].alt;
+    if (i > 0) path += Math.abs(wrap180(h[i].az - h[i - 1].az));
   }
-  // Desviación típica circular del azimut y lineal de la altura
-  const R = Math.hypot(sx, sy) / n;
-  const azStd = Math.sqrt(Math.max(0, -2 * Math.log(Math.max(R, 1e-9)))) * R2D;
   const altStd = Math.sqrt(Math.max(0, sa2 / n - (sa / n) ** 2));
-  const still = altStd < 0.3;               // el móvil no se está moviendo
-  if (still && (azStd > 2 || maxJump > 6)) {
-    calib.warn = true; calib.lastBad = now;
-  } else if (still && azStd < 0.8 && maxJump < 2 && now - calib.lastBad > 8000) {
-    calib.warn = false;
+  const net = Math.abs(wrap180(h[n - 1].az - h[0].az));
+  // "Zigzag": camino angular recorrido menos desplazamiento neto. Un giro
+  // intencionado suave apenas suma exceso; el ruido de brújula sí. Así girar
+  // la montura en azimut a propósito no dispara el aviso.
+  const jitter = path - net;
+  const stillAlt = altStd < 0.6;
+  const bad = stillAlt && jitter > 8;
+  if (bad) {
+    if (!calib.badSince) calib.badSince = now;
+    calib.lastBad = now;
+    if (now - calib.badSince > 2000) calib.warn = true;  // sostenido, no un pico suelto
+  } else {
+    calib.badSince = 0;
+    if (calib.warn && jitter < 4 && now - calib.lastBad > 6000) calib.warn = false;
   }
   updateCalibBanner();
 }
@@ -743,7 +748,34 @@ function updateCalibBanner() {
   if (!calib.warn) toast('Brújula estable ✓');
 }
 
+/* Pipeline común a ambos sensores: detector de calibración, puerta
+   anti-picos y suavizado adaptativo sobre el vector de puntería */
+let spikeCount = 0;
+function pointingAxis() {
+  return state.mode === 'flat' ? screenTopAxis() : [0, 0, -1]; // trasera/cámara
+}
+function processVector(v, absolute) {
+  state.absolute = absolute;
+  state.lastEvent = performance.now();
+  const nrm = Math.hypot(v[0], v[1], v[2]) || 1;
+  const vn = [v[0] / nrm, v[1] / nrm, v[2] / nrm];
+  // Muestra cruda (sin suavizar) para el detector de calibración
+  noteSample(Math.atan2(vn[0], vn[1]) * R2D, Math.asin(Math.max(-1, Math.min(1, vn[2]))) * R2D);
+  if (!state.vec) { state.vec = vn; return; }
+  const s = state.vec;
+  const dot = Math.max(-1, Math.min(1, s[0] * vn[0] + s[1] * vn[1] + s[2] * vn[2]));
+  const ang = Math.acos(dot) * R2D;
+  // Puerta anti-picos: descarta muestras aisladas que salten >20°;
+  // si el salto persiste (giro real), se acepta a la 4ª muestra
+  if (ang > 20 && spikeCount < 4) { spikeCount++; return; }
+  spikeCount = 0;
+  // Suavizado adaptativo: firme contra el ruido fino, ágil en giros grandes
+  const K = 0.06 + Math.min(0.3, ang / 40);
+  for (let i = 0; i < 3; i++) s[i] += K * (vn[i] - s[i]);
+}
+
 function onOrient(e) {
+  if (quatActive) return; // el sensor de cuaternios tiene prioridad
   let { alpha, beta, gamma } = e;
   if (alpha == null || beta == null || gamma == null) return;
   let absolute = e.absolute === true || e.type === 'deviceorientationabsolute';
@@ -752,32 +784,49 @@ function onOrient(e) {
     absolute = true;
     if (e.webkitCompassAccuracy != null && !isNaN(e.webkitCompassAccuracy)) flagCompassAccuracy(e.webkitCompassAccuracy);
   }
-  state.absolute = absolute;
-  state.lastEvent = performance.now();
-
   const m = rotMatrix(alpha, beta, gamma);
-  let d; // eje que apunta al polo, en coords del dispositivo
-  if (state.mode === 'flat') d = screenTopAxis();
-  else d = [0, 0, -1]; // trasera del móvil (cámara)
+  const d = pointingAxis();
   // v = R · d  (marco tierra)
-  const v = [
+  processVector([
     m[0] * d[0] + m[1] * d[1] + m[2] * d[2],
     m[3] * d[0] + m[4] * d[1] + m[5] * d[2],
     m[6] * d[0] + m[7] * d[1] + m[8] * d[2],
+  ], absolute);
+}
+
+/* Sensor de cuaternios (Generic Sensor API). Preferible al evento
+   deviceorientation: la descomposición en ángulos de Euler de este último es
+   inestable con el móvil en vertical (beta≈90°, bloqueo de cardán) y produce
+   saltos de la retícula. El cuaternión no sufre ese problema. */
+let quatActive = false;
+function quatVec(q, d) {
+  const [x, y, z, w] = q;
+  // Matriz de rotación dispositivo→tierra (x=E, y=N, z=Arriba) desde el cuaternión
+  return [
+    (1 - 2 * (y * y + z * z)) * d[0] + 2 * (x * y - w * z) * d[1] + 2 * (x * z + w * y) * d[2],
+    2 * (x * y + w * z) * d[0] + (1 - 2 * (x * x + z * z)) * d[1] + 2 * (y * z - w * x) * d[2],
+    2 * (x * z - w * y) * d[0] + 2 * (y * z + w * x) * d[1] + (1 - 2 * (x * x + y * y)) * d[2],
   ];
-  // Muestra cruda para el detector de calibración (sin suavizar)
-  const nrm = Math.hypot(v[0], v[1], v[2]) || 1;
-  noteSample(Math.atan2(v[0], v[1]) * R2D, Math.asin(Math.max(-1, Math.min(1, v[2] / nrm))) * R2D);
-  // Suavizado exponencial sobre el vector (evita problemas de envolvente en ángulos)
-  if (!state.vec) state.vec = v;
-  else {
-    const K = 0.18;
-    for (let i = 0; i < 3; i++) state.vec[i] += K * (v[i] - state.vec[i]);
-  }
+}
+function tryQuatSensor(onFail) {
+  if (!('AbsoluteOrientationSensor' in window)) { onFail(); return; }
+  let got = false;
+  const fail = () => { if (!quatActive) onFail(); };
+  try {
+    const s = new AbsoluteOrientationSensor({ frequency: 30 });
+    s.addEventListener('reading', () => {
+      if (!s.quaternion) return;
+      quatActive = got = true;
+      processVector(quatVec(s.quaternion, pointingAxis()), true);
+    });
+    s.addEventListener('error', () => { try { s.stop(); } catch (_) {} fail(); });
+    s.start();
+    setTimeout(() => { if (!got) fail(); }, 2000);
+  } catch (_) { fail(); }
 }
 
 function startSensors() {
-  const attach = () => {
+  const attachEvents = () => {
     let gotAbs = false;
     if ('ondeviceorientationabsolute' in window) {
       window.addEventListener('deviceorientationabsolute', ev => { gotAbs = true; onOrient(ev); }, true);
@@ -785,6 +834,9 @@ function startSensors() {
     setTimeout(() => {
       if (!gotAbs) window.addEventListener('deviceorientation', onOrient, true);
     }, 1200);
+  };
+  const attach = () => {
+    tryQuatSensor(attachEvents); // cuaternios primero; eventos como respaldo
     state.running = true;
     $('overlayMsg').style.display = 'none';
     requestWakeLock();
@@ -815,6 +867,7 @@ document.addEventListener('visibilitychange', () => {
 function setMode(mode) {
   state.mode = mode;
   state.vec = null; // reiniciar suavizado
+  spikeCount = 0;
   calib.hist.length = 0; // el cambio de eje no debe disparar el aviso de calibración
   localStorage.setItem('ap.mode', mode);
   $('modeFlat').classList.toggle('active', mode === 'flat');
