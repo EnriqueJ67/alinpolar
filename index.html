@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>AlinPolar — Alineación polar diurna</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#d95a13">
@@ -37,6 +38,7 @@
     --seg-off: #1c0805;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* si no, display:flex de .calib anula hidden */
   html, body { margin: 0; }
   body {
     background: var(--bg);
@@ -89,6 +91,7 @@
   }
   .chip.on  { border-color: var(--ok);  color: var(--ok); }
   .chip.err { border-color: var(--bad); color: var(--bad); }
+  .chip.warn { border-color: var(--warn); color: var(--warn); }
 
   /* Barra de calidad */
   .quality {
@@ -226,6 +229,41 @@
     font-size: 0.88rem;
     line-height: 1.5;
   }
+  .sunInfo {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 0.74rem;
+    line-height: 1.4;
+  }
+  .sunInfo.warn { border-color: var(--warn); color: var(--warn); }
+  /* Diálogo de calibración solar: pantalla completa con línea central para la sombra */
+  dialog.sun {
+    width: 100vw; height: 100dvh; max-width: none; max-height: none;
+    margin: 0; inset: 0; border: 0; border-radius: 0; padding: 0;
+  }
+  dialog.sun .sunLine {
+    position: fixed; left: 50%; top: 0; bottom: 0; width: 3px;
+    transform: translateX(-50%); background: var(--accent);
+    z-index: 2; pointer-events: none;
+  }
+  dialog.sun .sunTop {
+    position: absolute; top: 10px; left: 0; right: 0; text-align: center;
+    font-size: 0.78rem; font-weight: 700; color: var(--accent);
+  }
+  dialog.sun .sunTop span { background: var(--panel); padding: 2px 8px; }
+  dialog.sun .sunBox {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--panel) 90%, transparent);
+    border-top: 1px solid var(--line);
+  }
+  dialog.sun ol { padding-left: 18px; margin: 6px 0; font-size: 0.8rem; }
+  dialog.sun .sunLive {
+    white-space: pre-line; font-size: 0.8rem; font-variant-numeric: tabular-nums;
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+  }
   dialog::backdrop { background: rgba(0,0,0,0.55); }
   dialog h2 { margin: 0 0 8px; font-size: 1rem; }
   dialog h3 { margin: 14px 0 4px; font-size: 0.85rem; }
@@ -314,6 +352,7 @@
     </div>
   </div>
 
+  <div class="sunInfo" id="sunInfo" hidden></div>
   <div class="modes" role="tablist" aria-label="Colocación del móvil">
     <button id="modeFlat" class="active">📱 Tumbado en la zapata<br><span style="font-size:0.66rem">canto superior hacia el polo</span></button>
     <button id="modeFinder">📷 Vertical en el buscador<br><span style="font-size:0.66rem">trasera/cámara hacia el polo</span></button>
@@ -329,6 +368,7 @@
   </div>
 
   <div class="actions">
+    <button id="btnSun" class="primary">☀️ Calibrar con el Sol</button>
     <button id="btnSave">💾 Guardar offset</button>
     <button id="btnReset">↺ Reset</button>
     <button id="btnPos">📍 Posición</button>
@@ -364,18 +404,41 @@
     <li>Pulsa <b>Iniciar</b> y espera a que el GPS fije posición (chips en verde).</li>
     <li>Mueve los tornillos de <b>azimut</b> y <b>altura</b> de la montura hasta centrar la retícula naranja en la diana. La app ya apunta al <b>norte verdadero</b> (corrige la declinación magnética) y a la altura igual a tu latitud (con refracción).</li>
   </ol>
+  <h3>☀️ Calibrar con el Sol (recomendado)</h3>
+  <p style="font-size:0.82rem">La brújula del móvil puede desviarse muchos grados cerca de los motores y piezas de acero de la montura, sin que se note ningún temblor. La calibración solar lo evita: apartado de la montura, alineas el móvil con la sombra de un objeto vertical y la app calcula dónde está el Sol (y por tanto el norte verdadero) con tu GPS y la hora. Desde ese momento apunta con el <b>giroscopio</b>, al que no le afectan los imanes, así que puedes llevar el móvil a la montura. La app te dice además cuánto se desvía la brújula allí. El giroscopio deriva poco a poco: si pasan más de ~10 minutos, recalibra. Si sales de la app, la calibración se pierde.</p>
   <h3>Guardar offset (precisión fina)</h3>
-  <p style="font-size:0.82rem">La brújula del móvil tiene un error típico de 1–3°. Para clavarla: una noche haz una alineación perfecta (con estrella polar o polar scope), coloca el móvil en su sitio y pulsa <b>Guardar offset</b>. La app memoriza la diferencia entre lo que mide el móvil y el polo real, por separado para cada modo. A partir de entonces la alineación diurna queda calibrada. <b>Reset</b> borra el offset del modo activo.</p>
+  <p style="font-size:0.82rem">La brújula del móvil tiene un error típico de 1–3°. Para clavarla: una noche haz una alineación perfecta (con estrella polar o polar scope), coloca el móvil en su sitio y pulsa <b>Guardar offset</b>. La app memoriza la diferencia entre lo que mide el móvil y el polo real, por separado para cada modo. A partir de entonces la alineación diurna queda calibrada. <b>Reset</b> borra el offset del modo activo. Con calibración solar solo se aplica la parte de altura del offset (la de azimut incluye el error de la brújula, que el Sol ya corrige).</p>
   <h3>Consejos</h3>
   <ul style="padding-left:18px;margin:6px 0;font-size:0.82rem">
     <li>Aleja el móvil de motores, imanes de la funda y piezas de acero; son la principal fuente de error.</li>
-    <li>Calibra la brújula (ochos en el aire) antes de empezar.</li>
+    <li>Si no usas el Sol, calibra la brújula (ochos en el aire) antes de empezar.</li>
+    <li>El chip superior indica qué da el norte: <b>☀️ Sol</b>, <b>Brújula</b> o <b>Sin brújula</b> (el móvil no da norte magnético a la web: usa el Sol).</li>
     <li>La diana cambia de escala automáticamente al acercarte (30° → 10° → 3°).</li>
     <li>En el hemisferio sur la app apunta automáticamente al polo sur celeste.</li>
   </ul>
   <div class="row"><button id="helpOk" class="primary">Entendido</button></div>
 </dialog>
 
+<dialog id="dlgSun" class="sun">
+  <div class="sunLine" aria-hidden="true"></div>
+  <div class="sunTop"><span>▲ Este canto hacia el objeto que da sombra (y el Sol)</span></div>
+  <div class="sunBox">
+    <h2>☀️ Calibrar con el Sol</h2>
+    <ol>
+      <li>Apártate <b>2–3 m de la montura</b>, coches y vallas metálicas.</li>
+      <li>Deja el móvil <b>tumbado</b> en el suelo o en una mesa, pantalla arriba.</li>
+      <li>Necesitas una sombra <b>vertical</b>: un hilo con un peso (plomada), el canto de un poste, o un bolígrafo bien de pie tocando el centro del canto superior.</li>
+      <li>Gira el móvil hasta que la sombra recorra <b>exactamente la línea naranja</b>, entrando por el canto superior.</li>
+      <li>Pulsa <b>Fijar</b>: tras 3 s mide durante 2 s. No toques el móvil.</li>
+    </ol>
+    <div id="sunLive" class="sunLive">—</div>
+    <div class="row">
+      <button id="sunDrop">Quitar</button>
+      <button id="sunClose">Cerrar</button>
+      <button id="sunFix" class="primary">Fijar</button>
+    </div>
+  </div>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script type="text/plain" id="wmm-cof">
@@ -586,6 +649,34 @@ function decimalYear(date) {
   return y + (date.getTime() - s) / (e - s);
 }
 
+// Posición aparente del Sol (algoritmo NOAA / Meeus, precisión ~0,01°).
+// (copia de sun.js; test: node test-sun.mjs)
+// Devuelve { az, alt } en grados: azimut desde el norte verdadero, hacia el
+// este (sentido horario); altura geométrica (sin refracción).
+function sunPosition(date, lat, lon) {
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  const jd = date.getTime() / 86400000 + 2440587.5;
+  const n = jd - 2451545.0;
+  const T = n / 36525;
+  const L0 = 280.46646 + T * (36000.76983 + 0.0003032 * T);
+  const M = (357.52911 + T * (35999.05029 - 0.0001537 * T)) * D2R;
+  const C = Math.sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T))
+          + Math.sin(2 * M) * (0.019993 - 0.000101 * T)
+          + Math.sin(3 * M) * 0.000289;
+  const omega = (125.04 - 1934.136 * T) * D2R;
+  const lambda = (L0 + C - 0.00569 - 0.00478 * Math.sin(omega)) * D2R; // longitud aparente
+  const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
+  const eps = (eps0 + 0.00256 * Math.cos(omega)) * D2R;               // oblicuidad corregida
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+  const gmst = 280.46061837 + 360.98564736629 * n + 0.000387933 * T * T - T * T * T / 38710000;
+  const H = (gmst + lon) * D2R - ra;                                   // ángulo horario local
+  const phi = lat * D2R;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));
+  return { az: ((az * R2D) % 360 + 360) % 360, alt: alt * R2D };
+}
+
 /* ================= Estado de la app ================= */
 const $ = id => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
@@ -601,9 +692,7 @@ const state = {
   decl: null,           // declinación magnética (Este +)
   target: null,         // {az, alt} donde debe apuntar el eje AR (norte verdadero)
   offsets: JSON.parse(localStorage.getItem('ap.offsets') || '{"flat":null,"finder":null}'),
-  vec: null,            // vector suavizado (marco tierra: x=E, y=N, z=Up)
-  lastEvent: 0,
-  absolute: false,
+  sun: null,            // calibración solar activa (ver «Calibración solar»)
   range: 30,            // escala de la diana en grados
 };
 
@@ -743,63 +832,87 @@ function flagCompassAccuracy(acc) {
   updateCalibBanner();
 }
 function updateCalibBanner() {
+  // La visibilidad del aviso la gestiona tick() (se oculta con calibración solar)
   if (calib.warn === calib.wasWarn) return;
   calib.wasWarn = calib.warn;
-  $('calibBanner').hidden = !calib.warn;
   if (!calib.warn) toast('Brújula estable ✓');
 }
 
-/* Pipeline común a ambos sensores: detector de calibración, puerta
-   anti-picos y suavizado adaptativo sobre el vector de puntería */
-let spikeCount = 0;
+/* ================= Fuentes de orientación =================
+   Dos fuentes independientes que NUNCA se mezclan:
+   - 'abs': orientación absoluta (usa el magnetómetro → norte magnético).
+   - 'rel': orientación relativa (solo giroscopio + acelerómetro). No conoce el
+     norte, pero los imanes y motores de la montura no la afectan y no da saltos.
+     Tras la calibración solar se ancla al norte verdadero.
+   Ojo: en Chrome Android el evento 'deviceorientation' es RELATIVO (su «norte»
+   es hacia donde apuntaba el móvil al arrancar); nunca se usa como brújula. */
+const SRC_STALE_MS = 3000;
+const src = {
+  abs: { quat: false, at: 0, f: { v: null, spikes: 0 } },
+  rel: { quat: false, at: 0, f: { v: null, spikes: 0 } },
+};
+let sampleBuf = null; // muestras crudas mientras se mide la calibración solar
+const sunUI = { open: false, busy: false, msg: '' };
+function srcOk(k) { return performance.now() - src[k].at < SRC_STALE_MS; }
+function resetFilter(k) { src[k].f.v = null; src[k].f.spikes = 0; }
+function resetFilters() { resetFilter('abs'); resetFilter('rel'); }
 function pointingAxis() {
+  if (sunUI.open) return screenTopAxis(); // calibración solar: móvil tumbado, canto superior
   return state.mode === 'flat' ? screenTopAxis() : [0, 0, -1]; // trasera/cámara
 }
-function processVector(v, absolute) {
-  state.absolute = absolute;
-  state.lastEvent = performance.now();
+const azOf = v => Math.atan2(v[0], v[1]) * R2D;
+const altOf = v => Math.asin(Math.max(-1, Math.min(1, v[2] / (Math.hypot(v[0], v[1], v[2]) || 1)))) * R2D;
+const mulMV = (m, d) => [
+  m[0] * d[0] + m[1] * d[1] + m[2] * d[2],
+  m[3] * d[0] + m[4] * d[1] + m[5] * d[2],
+  m[6] * d[0] + m[7] * d[1] + m[8] * d[2],
+];
+
+/* Pipeline por fuente: detector de calibración (solo brújula), puerta
+   anti-picos y suavizado adaptativo sobre el vector de puntería */
+function feed(kind, v) {
+  const S = src[kind];
+  S.at = performance.now();
   const nrm = Math.hypot(v[0], v[1], v[2]) || 1;
   const vn = [v[0] / nrm, v[1] / nrm, v[2] / nrm];
-  // Muestra cruda (sin suavizar) para el detector de calibración
-  noteSample(Math.atan2(vn[0], vn[1]) * R2D, Math.asin(Math.max(-1, Math.min(1, vn[2]))) * R2D);
-  if (!state.vec) { state.vec = vn; return; }
-  const s = state.vec;
+  if (sampleBuf) sampleBuf[kind].push(vn);
+  if (kind === 'abs' && !sunActive()) noteSample(azOf(vn), altOf(vn));
+  const f = S.f;
+  if (!f.v) { f.v = vn; return; }
+  const s = f.v;
   const dot = Math.max(-1, Math.min(1, s[0] * vn[0] + s[1] * vn[1] + s[2] * vn[2]));
   const ang = Math.acos(dot) * R2D;
   // Puerta anti-picos: descarta muestras aisladas que salten >20°;
   // si el salto persiste (giro real), se acepta a la 4ª muestra
-  if (ang > 20 && spikeCount < 4) { spikeCount++; return; }
-  spikeCount = 0;
+  if (ang > 20 && f.spikes < 4) { f.spikes++; return; }
+  f.spikes = 0;
   // Suavizado adaptativo: firme contra el ruido fino, ágil en giros grandes
   const K = 0.06 + Math.min(0.3, ang / 40);
   for (let i = 0; i < 3; i++) s[i] += K * (vn[i] - s[i]);
 }
 
-function onOrient(e) {
-  if (quatActive) return; // el sensor de cuaternios tiene prioridad
-  let { alpha, beta, gamma } = e;
+function onOrient(e, isAbsEvent) {
+  const { alpha, beta, gamma } = e;
   if (alpha == null || beta == null || gamma == null) return;
-  let absolute = e.absolute === true || e.type === 'deviceorientationabsolute';
-  if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) {
-    alpha = 360 - e.webkitCompassHeading;  // iOS: reconstruir alpha absoluto desde la brújula
-    absolute = true;
-    if (e.webkitCompassAccuracy != null && !isNaN(e.webkitCompassAccuracy)) flagCompassAccuracy(e.webkitCompassAccuracy);
-  }
-  const m = rotMatrix(alpha, beta, gamma);
   const d = pointingAxis();
-  // v = R · d  (marco tierra)
-  processVector([
-    m[0] * d[0] + m[1] * d[1] + m[2] * d[2],
-    m[3] * d[0] + m[4] * d[1] + m[5] * d[2],
-    m[6] * d[0] + m[7] * d[1] + m[8] * d[2],
-  ], absolute);
+  const heading = e.webkitCompassHeading;
+  if (heading != null && !isNaN(heading)) {
+    // iOS: alpha es relativo (giroscopio); webkitCompassHeading es la brújula
+    if (!src.rel.quat) feed('rel', mulMV(rotMatrix(alpha, beta, gamma), d));
+    if (!src.abs.quat) {
+      feed('abs', mulMV(rotMatrix(360 - heading, beta, gamma), d));
+      if (e.webkitCompassAccuracy != null && !isNaN(e.webkitCompassAccuracy)) flagCompassAccuracy(e.webkitCompassAccuracy);
+    }
+    return;
+  }
+  const kind = (isAbsEvent || e.absolute === true) ? 'abs' : 'rel';
+  if (src[kind].quat) return; // el sensor de cuaternios de esa fuente tiene prioridad
+  feed(kind, mulMV(rotMatrix(alpha, beta, gamma), d));
 }
 
-/* Sensor de cuaternios (Generic Sensor API). Preferible al evento
-   deviceorientation: la descomposición en ángulos de Euler de este último es
-   inestable con el móvil en vertical (beta≈90°, bloqueo de cardán) y produce
-   saltos de la retícula. El cuaternión no sufre ese problema. */
-let quatActive = false;
+/* Sensores de cuaternios (Generic Sensor API). Preferibles a los eventos:
+   la descomposición en ángulos de Euler es inestable con el móvil en vertical
+   (beta≈90°, bloqueo de cardán) y produce saltos de la retícula. */
 function quatVec(q, d) {
   const [x, y, z, w] = q;
   // Matriz de rotación dispositivo→tierra (x=E, y=N, z=Arriba) desde el cuaternión
@@ -809,35 +922,35 @@ function quatVec(q, d) {
     2 * (x * z - w * y) * d[0] + 2 * (y * z + w * x) * d[1] + (1 - 2 * (x * x + y * y)) * d[2],
   ];
 }
-function tryQuatSensor(onFail) {
-  if (!('AbsoluteOrientationSensor' in window)) { onFail(); return; }
-  let got = false;
-  const fail = () => { if (!quatActive) onFail(); };
+function startQuat(kind, Ctor) {
+  if (typeof Ctor !== 'function') return;
   try {
-    const s = new AbsoluteOrientationSensor({ frequency: 30 });
+    const s = new Ctor({ frequency: 60 });
     s.addEventListener('reading', () => {
       if (!s.quaternion) return;
-      quatActive = got = true;
-      processVector(quatVec(s.quaternion, pointingAxis()), true);
+      if (!src[kind].quat) {
+        // Cambio de eventos → cuaterniones: el marco relativo puede ser otro
+        src[kind].quat = true;
+        resetFilter(kind);
+        if (kind === 'rel') dropSun('Giroscopio reiniciado: repite la calibración solar');
+      }
+      feed(kind, quatVec(s.quaternion, pointingAxis()));
     });
-    s.addEventListener('error', () => { try { s.stop(); } catch (_) {} fail(); });
+    s.addEventListener('error', () => {
+      if (src[kind].quat && kind === 'rel') dropSun('Giroscopio interrumpido: repite la calibración solar');
+      src[kind].quat = false;
+      try { s.stop(); } catch (_) {}
+    });
     s.start();
-    setTimeout(() => { if (!got) fail(); }, 2000);
-  } catch (_) { fail(); }
+  } catch (_) { /* sin Generic Sensor: quedan los eventos */ }
 }
 
 function startSensors() {
-  const attachEvents = () => {
-    let gotAbs = false;
-    if ('ondeviceorientationabsolute' in window) {
-      window.addEventListener('deviceorientationabsolute', ev => { gotAbs = true; onOrient(ev); }, true);
-    }
-    setTimeout(() => {
-      if (!gotAbs) window.addEventListener('deviceorientation', onOrient, true);
-    }, 1200);
-  };
   const attach = () => {
-    tryQuatSensor(attachEvents); // cuaternios primero; eventos como respaldo
+    startQuat('abs', window.AbsoluteOrientationSensor);
+    startQuat('rel', window.RelativeOrientationSensor);
+    window.addEventListener('deviceorientationabsolute', e => onOrient(e, true), true);
+    window.addEventListener('deviceorientation', e => onOrient(e, false), true);
     state.running = true;
     $('overlayMsg').style.display = 'none';
     requestWakeLock();
@@ -860,15 +973,22 @@ async function requestWakeLock() {
     }
   } catch (_) { /* no crítico */ }
 }
+let lostSunWhileHidden = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.running) requestWakeLock();
+  if (document.visibilityState === 'hidden') {
+    // Al salir de la app el navegador para los sensores y el marco del
+    // giroscopio puede reiniciarse: el anclaje solar deja de ser válido
+    if (state.sun && state.sun.kind === 'gyro') { state.sun = null; lostSunWhileHidden = true; }
+  } else if (state.running) {
+    requestWakeLock();
+    if (lostSunWhileHidden) { lostSunWhileHidden = false; toast('Calibración solar perdida al salir de la app: repítela'); }
+  }
 });
 
 /* ================= Modos ================= */
 function setMode(mode) {
   state.mode = mode;
-  state.vec = null; // reiniciar suavizado
-  spikeCount = 0;
+  resetFilters(); // reiniciar suavizado
   calib.hist.length = 0; // el cambio de eje no debe disparar el aviso de calibración
   localStorage.setItem('ap.mode', mode);
   $('modeFlat').classList.toggle('active', mode === 'flat');
@@ -878,10 +998,115 @@ $('modeFlat').onclick = () => setMode('flat');
 $('modeFinder').onclick = () => setMode('finder');
 setMode(state.mode);
 
+/* ================= Calibración solar =================
+   El Sol da el norte verdadero con precisión de centésimas de grado. Con el
+   móvil tumbado y la sombra de un objeto vertical a lo largo de su línea
+   central, el canto superior apunta exactamente al azimut del Sol. Eso fija:
+   - 'gyro': el giro entre el marco del giroscopio y el norte verdadero. A
+     partir de ahí la app apunta solo con el giroscopio: los imanes de la
+     montura no le afectan. Deriva lentamente (recalibrar cada ~10 min).
+   - 'mag' (sin giroscopio): una corrección fija de la brújula, válida solo
+     si en la montura no hay más interferencia que donde se calibró.
+   state.sun = { kind, anchor | corr, compErrCal (error de brújula al calibrar), t } */
+function sunActive() { return !!state.sun && (state.sun.kind === 'mag' || srcOk('rel')); }
+function dropSun(msg) { if (!state.sun) return; state.sun = null; if (msg) toast(msg); }
+const fmtSigned = (x, d = 1) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d);
+function compErrText(e) {
+  return Math.abs(e) < 0.5 ? 'casi exacta' : 'marcaba ' + Math.abs(e).toFixed(1) + '° hacia el ' + (e > 0 ? 'este' : 'oeste');
+}
+function sunPreconditions() {
+  if (!state.running) return 'Pulsa Iniciar primero';
+  if (!state.pos) return 'Falta la posición (GPS o 📍)';
+  const sp = sunPosition(new Date(), state.pos.lat, state.pos.lon);
+  if (sp.alt < 3) return 'El Sol está demasiado bajo (o es de noche)';
+  if (sp.alt > 80) return 'El Sol está demasiado alto: las sombras no marcan bien la dirección';
+  if (!srcOk('rel') && !srcOk('abs')) return 'Sin lecturas de sensores';
+  const v = (srcOk('rel') && src.rel.f.v) || src.abs.f.v;
+  if (v && Math.abs(altOf(v)) > 30) return 'Deja el móvil tumbado, pantalla arriba';
+  return null;
+}
+function meanVec(arr) {
+  const m = [0, 0, 0];
+  for (const v of arr) { m[0] += v[0]; m[1] += v[1]; m[2] += v[2]; }
+  const n = Math.hypot(m[0], m[1], m[2]) || 1;
+  const mv = [m[0] / n, m[1] / n, m[2] / n];
+  let spread = 0;
+  for (const v of arr) {
+    const dot = Math.max(-1, Math.min(1, v[0] * mv[0] + v[1] * mv[1] + v[2] * mv[2]));
+    spread = Math.max(spread, Math.acos(dot) * R2D);
+  }
+  return { v: mv, spread };
+}
+function finishSun() {
+  const buf = sampleBuf; sampleBuf = null; sunUI.busy = false;
+  if (!sunUI.open || !buf) return;
+  const when = new Date((buf.t0 + Date.now()) / 2);
+  const sp = sunPosition(when, state.pos.lat, state.pos.lon);
+  const rel = buf.rel.length >= 10 ? meanVec(buf.rel) : null;
+  const abs = buf.abs.length >= 10 ? meanVec(buf.abs) : null;
+  if (!rel && !abs) { sunUI.msg = '❌ Sin lecturas de sensores. Repite.'; return; }
+  if (rel ? rel.spread > 1.5 : abs.spread > 4) { sunUI.msg = '❌ El móvil se ha movido durante la medida. Repite sin tocarlo.'; return; }
+  const compErr = abs && state.decl != null ? wrap180(azOf(abs.v) + state.decl - sp.az) : null;
+  if (rel) {
+    state.sun = { kind: 'gyro', anchor: wrap180(sp.az - azOf(rel.v)), compErrCal: compErr, t: performance.now() };
+  } else if (compErr != null) {
+    state.sun = { kind: 'mag', corr: -compErr, compErrCal: compErr, t: performance.now() };
+  } else { sunUI.msg = '❌ Sin brújula ni giroscopio utilizables.'; return; }
+  sunUI.msg = '✅ Calibrado con el Sol (azimut ' + sp.az.toFixed(1) + '°).' +
+    (compErr != null ? ' Tu brújula ' + compErrText(compErr) + '.' : '') +
+    (rel ? ' Ya puedes cerrar y llevar el móvil a la montura sin prisa: el giroscopio conserva el norte.'
+         : ' Tu móvil no ofrece giroscopio a la web: se aplicará una corrección fija a la brújula.');
+  if (navigator.vibrate) navigator.vibrate(200);
+}
+$('btnSun').onclick = () => {
+  sunUI.open = true; sunUI.busy = false; sunUI.msg = '';
+  resetFilters(); calib.hist.length = 0;
+  $('dlgSun').showModal();
+};
+$('dlgSun').addEventListener('close', () => {
+  sunUI.open = false; sunUI.busy = false; sampleBuf = null;
+  resetFilters(); calib.hist.length = 0;
+});
+$('sunClose').onclick = () => $('dlgSun').close();
+$('sunDrop').onclick = () => {
+  if (!state.sun) { toast('No hay calibración solar activa'); return; }
+  state.sun = null; sunUI.msg = 'Calibración solar quitada: se vuelve a usar la brújula.';
+};
+$('sunFix').onclick = () => {
+  if (sunUI.busy) return;
+  const why = sunPreconditions();
+  if (why) { sunUI.msg = '⚠️ ' + why; return; }
+  sunUI.busy = true;
+  let n = 3;
+  const step = () => {
+    if (!sunUI.open) { sunUI.busy = false; return; }
+    if (n > 0) { sunUI.msg = '⏳ Midiendo en ' + n + '… suelta el móvil y no lo toques'; n--; setTimeout(step, 1000); return; }
+    sunUI.msg = '📏 Midiendo… quieto';
+    sampleBuf = { abs: [], rel: [], t0: Date.now() };
+    setTimeout(finishSun, 2000);
+  };
+  step();
+};
+function updateSunDialog() {
+  if (!sunUI.open) return;
+  const lines = [];
+  if (state.pos) {
+    const sp = sunPosition(new Date(), state.pos.lat, state.pos.lon);
+    lines.push('Sol ahora: azimut ' + sp.az.toFixed(1) + '° · altura ' + sp.alt.toFixed(1) + '°');
+  } else lines.push('Sin posición: espera al GPS o usa 📍');
+  lines.push(srcOk('rel') ? 'Giroscopio ✓' : 'Sin giroscopio: solo se podrá corregir la brújula');
+  if (state.sun) lines.push('Calibración solar activa (hace ' + Math.floor((performance.now() - state.sun.t) / 60000) + ' min)');
+  if (sunUI.msg) lines.push('', sunUI.msg);
+  const txt = lines.join('\n');
+  if ($('sunLive').textContent !== txt) $('sunLive').textContent = txt;
+}
+
 /* ================= Offset de calibración ================= */
-let lastRawErr = null; // {dAz, dAlt} sin offset, para poder guardarlo
+let lastRawErr = null; // {dAz, dAlt} sin offset (solo en modo brújula), para poder guardarlo
+let lastSource = null;
 $('btnSave').onclick = () => {
-  if (!lastRawErr) { toast('Aún no hay lectura de sensores'); return; }
+  if (lastSource === 'sun') { toast('Con calibración solar no se guarda offset: guárdalo de noche en modo brújula, tras alinear con la Polar'); return; }
+  if (!lastRawErr) { toast('Aún no hay lectura de brújula'); return; }
   state.offsets[state.mode] = { dAz: lastRawErr.dAz, dAlt: lastRawErr.dAlt };
   localStorage.setItem('ap.offsets', JSON.stringify(state.offsets));
   toast('Offset guardado para el modo ' + (state.mode === 'flat' ? 'tumbado' : 'vertical'));
@@ -898,26 +1123,65 @@ $('helpOk').onclick = () => $('dlgHelp').close();
 
 /* ================= Cálculo del error ================= */
 function computeError() {
-  if (!state.vec || !state.target || state.decl == null) return null;
-  const [vx, vy, vz] = state.vec;
-  const norm = Math.hypot(vx, vy, vz) || 1;
-  const azMag = Math.atan2(vx, vy) * R2D;          // respecto al norte magnético
-  const azTrue = azMag + state.decl;                // norte verdadero
-  const alt = Math.asin(Math.max(-1, Math.min(1, vz / norm))) * R2D;
+  if (!state.target) return null;
+  const sun = state.sun;
+  let v, azTrue, source;
+  if (sun && sun.kind === 'gyro' && srcOk('rel') && src.rel.f.v) {
+    v = src.rel.f.v; azTrue = azOf(v) + sun.anchor; source = 'sun';
+  } else if (srcOk('abs') && src.abs.f.v && state.decl != null) {
+    v = src.abs.f.v; azTrue = azOf(v) + state.decl;         // norte magnético → verdadero
+    if (sun && sun.kind === 'mag') { azTrue += sun.corr; source = 'sun'; } else source = 'mag';
+  } else return null;
+  const alt = altOf(v);
   let dAz = wrap180(azTrue - state.target.az);
   let dAlt = alt - state.target.alt;
-  lastRawErr = { dAz, dAlt };
+  lastSource = source;
+  lastRawErr = source === 'mag' ? { dAz, dAlt } : null;
+  // El offset nocturno incluye el error de la brújula: con el Sol solo vale su parte de altura
   const off = state.offsets[state.mode];
-  if (off) { dAz = wrap180(dAz - off.dAz); dAlt -= off.dAlt; }
-  const cosA = Math.cos(alt * D2R);
-  return { dAz, dAlt, dAzSky: dAz * cosA, azTrue, alt, calibrated: !!off };
+  let offTxt = '';
+  if (off) {
+    dAlt -= off.dAlt;
+    if (source === 'mag') { dAz = wrap180(dAz - off.dAz); offTxt = '✓ offset'; }
+    else offTxt = '✓ offset (solo altura)';
+  }
+  // Desvío de la brújula en la posición actual (Sol + giroscopio como referencia)
+  let magDev = null;
+  if (source === 'sun' && sun.kind === 'gyro' && srcOk('abs') && src.abs.f.v && state.decl != null)
+    magDev = wrap180(azOf(src.abs.f.v) + state.decl - azTrue);
+  return { dAz, dAlt, dAzSky: dAz * Math.cos(alt * D2R), azTrue, alt, source, offTxt, magDev };
+}
+function noReadingMsg() {
+  if (!state.running) return '';
+  if (!state.target) return 'Esperando posición…';
+  if (srcOk('rel') && !srcOk('abs')) return 'Sin brújula · usa ☀️ Sol';
+  return 'Sin sensores';
+}
+function sunInfoText(err) {
+  const sun = state.sun;
+  if (!err || err.source !== 'sun') return { txt: '', warn: false };
+  const min = Math.floor((performance.now() - sun.t) / 60000);
+  if (sun.kind === 'mag')
+    return { txt: '☀️ Brújula corregida con el Sol (' + fmtSigned(sun.corr) + '°). Sin giroscopio: los imanes de la montura sí la afectan.', warn: false };
+  let txt = '☀️ Norte por Sol + giroscopio (hace ' + min + ' min).';
+  let warn = false;
+  if (err.magDev != null) {
+    txt += ' Brújula aquí: ' + fmtSigned(err.magDev) + '°';
+    if (sun.compErrCal != null) {
+      txt += ' (al calibrar ' + fmtSigned(sun.compErrCal) + '°).';
+      const extra = wrap180(err.magDev - sun.compErrCal);
+      if (Math.abs(extra) > 3) { txt += ' ⚠️ La montura desvía la brújula ' + Math.abs(extra).toFixed(0) + '°; el modo Sol no se ve afectado.'; }
+    } else txt += '.';
+  }
+  if (min >= 10) { txt += ' Recalibra con el Sol: el giroscopio deriva con el tiempo.'; warn = true; }
+  return { txt, warn };
 }
 
 /* ================= Render ================= */
 const cv = $('cv'), ctx = cv.getContext('2d');
 const css = () => getComputedStyle(document.documentElement);
 
-function drawDial(err) {
+function drawDial(err, msg) {
   const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
   const C = css();
   const ring = C.getPropertyValue('--ring').trim();
@@ -969,7 +1233,18 @@ function drawDial(err) {
   ctx.textAlign = 'right'; ctx.fillText('O', cx - Rpx - 14, cy + 10);
   ctx.textAlign = 'left';  ctx.fillText('E', cx + Rpx + 14, cy + 10);
 
-  if (!err) return;
+  if (!err) {
+    if (msg) {
+      ctx.font = 'bold 40px system-ui';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(msg).width;
+      ctx.fillStyle = C.getPropertyValue('--panel').trim();
+      ctx.fillRect(cx - tw / 2 - 16, cy - 40 - 44, tw + 32, 62);
+      ctx.fillStyle = C.getPropertyValue('--bad').trim();
+      ctx.fillText(msg, cx, cy - 40);
+    }
+    return;
+  }
 
   // Retícula: dónde apunta el eje AR respecto al polo
   const px = cx + (err.dAzSky / range) * Rpx;
@@ -989,13 +1264,12 @@ function drawDial(err) {
   ctx.moveTo(cpx, cpy + 22); ctx.lineTo(cpx, cpy + 52);
   ctx.stroke();
 
-  // Marca de calibración
-  if (err.calibrated) {
-    ctx.fillStyle = ink;
-    ctx.font = '26px system-ui';
-    ctx.textAlign = 'left';
-    ctx.fillText('✓ offset', 18, H - 20);
-  }
+  // Marcas de calibración
+  ctx.fillStyle = ink;
+  ctx.font = '26px system-ui';
+  if (err.offTxt) { ctx.textAlign = 'left'; ctx.fillText(err.offTxt, 18, H - 20); }
+  ctx.textAlign = 'right';
+  ctx.fillText(err.source === 'sun' ? '☀️ Sol' : '🧭 brújula', W - 18, H - 20);
 }
 
 function fmtDir(v, pos, neg, unit) {
@@ -1021,17 +1295,28 @@ function updateQuality(err) {
 }
 
 function tick() {
-  const stale = state.running && (performance.now() - state.lastEvent > 3000);
+  const err = state.running ? computeError() : null;
   const chipS = $('chipSensor');
   if (state.running) {
-    if (stale) { chipS.classList.remove('on'); chipS.classList.add('err'); chipS.textContent = 'Sin sensores'; }
-    else {
-      chipS.classList.remove('err'); chipS.classList.add('on');
-      chipS.textContent = state.absolute ? 'Brújula OK' : 'Brújula ~';
-    }
+    let cls = 'on', txt;
+    if (err && err.source === 'sun') {
+      const min = Math.floor((performance.now() - state.sun.t) / 60000);
+      txt = '☀️ Sol · ' + min + ' min';
+      if (min >= 10) cls = 'warn';
+    } else if (err) txt = 'Brújula';
+    else { cls = 'err'; txt = srcOk('rel') ? 'Sin brújula' : 'Sin sensores'; }
+    chipS.classList.remove('on', 'err', 'warn');
+    chipS.classList.add(cls);
+    chipS.textContent = txt;
   }
-  const err = (state.running && !stale) ? computeError() : null;
-  drawDial(err);
+  $('calibBanner').hidden = !calib.warn || sunActive();
+  const info = sunInfoText(err);
+  const si = $('sunInfo');
+  si.hidden = !info.txt;
+  if (si.textContent !== info.txt) si.textContent = info.txt;
+  si.classList.toggle('warn', info.warn || /⚠️/.test(info.txt));
+  updateSunDialog();
+  drawDial(err, err ? '' : noReadingMsg());
   updateQuality(err);
   if (err) {
     $('gAz').textContent = fmtDir(err.dAz, '← gira a la izq.', '→ gira a la dcha.', '°');
@@ -1047,7 +1332,7 @@ function draw() { /* forzar repintado tras cambio de tema */ }
 requestAnimationFrame(tick);
 
 /* Versión visible (mantener en sintonía con CACHE de sw.js) */
-const APP_VERSION = 'v4 · 3 ago 2026';
+const APP_VERSION = 'v5 · 29 nov 2026';
 $('appVer').textContent = 'AlinPolar ' + APP_VERSION + ' · WMM2025';
 
 /* PWA: service worker para funcionar sin conexión (solo bajo HTTPS) */
